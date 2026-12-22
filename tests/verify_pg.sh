@@ -41,11 +41,13 @@ VALUES
   ('obs-3', '2026-12-22T17:01:00Z', 'journey-ctrl', 'run-ctrl-1', 'media-publication', 'media-enrichment.v1', 'control', 'enrich', 'ok', 9999.0, 0.0);
 
 INSERT INTO panoramic.boundary_events (
-  event_id, observed_at, run_id, journey_id, boundary_pair_id, boundary_role, surface, boundary_uri, trigger, actor_kind, outcome
+  event_id, observed_at, run_id, journey_id, boundary_pair_id, boundary_role, surface, boundary_uri, trigger, actor_kind, outcome, interrupt_kind, exception_type
 )
 VALUES
-  ('be-1', '2026-12-22T17:00:00Z', 'run-op-1', 'journey-1', 'pair-1', 'ingress', 'http', 'http://POST/operations/scan', 'manual', 'human', 'ok'),
-  ('be-2', '2026-12-22T17:00:01Z', 'run-op-1', 'journey-1', 'pair-1', 'egress', 'job', 'solid_queue://scan', 'manual', 'worker', 'ok');
+  ('be-1', '2026-12-22T17:00:00Z', 'run-op-1', 'journey-1', 'pair-1', 'ingress', 'http', 'http://POST/operations/scan', 'manual', 'human', 'ok', NULL, NULL),
+  ('be-2', '2026-12-22T17:00:01Z', 'run-op-1', 'journey-1', 'pair-1', 'egress', 'job', 'solid_queue://scan', 'manual', 'worker', 'ok', NULL, NULL),
+  ('be-3', '2026-12-22T17:03:00Z', 'run-op-1', 'journey-1', 'pair-int-1', 'ingress', 'job', 'solid_queue://enrich', 'manual', 'worker', 'ok', NULL, NULL),
+  ('be-4', '2026-12-22T17:03:01Z', 'run-op-1', 'journey-1', 'pair-int-1', 'interrupt', 'job', 'solid_queue://enrich', 'manual', 'worker', 'held', 'signal', 'ActiveJob::Interrupted');
 
 INSERT INTO panoramic.gate_stamps (work_item_id, gate_id, owner_role, stamped_at, source_kind, source_ref, run_id, duration_ms)
 VALUES
@@ -94,6 +96,12 @@ BEGIN
   FROM panoramic.v_boundary_pairs WHERE boundary_pair_id = 'pair-1';
   IF NOT pair_closed THEN
     RAISE EXCEPTION 'Expected pair-1 to be closed';
+  END IF;
+
+  SELECT (is_closed AND has_interrupt AND NOT has_error) INTO pair_closed
+  FROM panoramic.v_boundary_pairs WHERE boundary_pair_id = 'pair-int-1';
+  IF NOT pair_closed THEN
+    RAISE EXCEPTION 'Expected pair-int-1 to be closed on interrupt without has_error';
   END IF;
 
   SELECT elapsed_since_prev_ms INTO waterfall_ms
