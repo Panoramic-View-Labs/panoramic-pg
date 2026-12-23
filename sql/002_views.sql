@@ -5,7 +5,7 @@
 
 BEGIN;
 
--- 1. Run Waterfall: ordered checkpoints per run with inter-marker elapsed time.
+-- 1. Run Waterfall: ordered checkpoints per run with causal_seq ordering and inter-marker elapsed time.
 CREATE OR REPLACE VIEW panoramic.v_run_waterfall AS
 SELECT
   o.journey_id,
@@ -28,9 +28,14 @@ SELECT
   o.queue_wait_ms,
   o.handoff_latency_ms,
   EXTRACT(EPOCH FROM (
-    o.observed_at - LAG(o.observed_at) OVER (PARTITION BY o.run_id ORDER BY o.observed_at, o.id)
-  )) * 1000.0 AS elapsed_since_prev_ms
-FROM panoramic.observations o;
+    o.observed_at - LAG(o.observed_at) OVER (
+      PARTITION BY o.run_id
+      ORDER BY COALESCE(o.causal_seq, 2147483647), o.observed_at, o.id
+    )
+  )) * 1000.0 AS elapsed_since_prev_ms,
+  o.causal_seq
+FROM panoramic.observations o
+ORDER BY o.run_id, COALESCE(o.causal_seq, 2147483647), o.observed_at, o.id;
 
 -- 2. Cohort Calibration: empirical percentiles isolated by (workflow_id, flow_id, cohort, checkpoint_id).
 CREATE OR REPLACE VIEW panoramic.v_cohort_calibration AS
@@ -65,6 +70,31 @@ SELECT
   BOOL_OR(b.boundary_role = 'interrupt') AS has_interrupt
 FROM panoramic.boundary_events b
 GROUP BY b.boundary_pair_id;
+
+-- 3b. Open Boundary Pair Detector: read-only surface of unclosed ingress/pending seams with age in ms.
+CREATE OR REPLACE VIEW panoramic.v_open_pairs AS
+SELECT
+  bp.boundary_pair_id,
+  bp.journey_id,
+  MIN(b.run_id) AS run_id,
+  MIN(r.workflow_id) AS workflow_id,
+  MIN(r.flow_id) AS flow_id,
+  MIN(r.cohort) AS cohort,
+  MIN(r.service_name) AS service_name,
+  bp.first_observed_at,
+  bp.last_observed_at,
+  EXTRACT(EPOCH FROM (now() - bp.first_observed_at)) * 1000.0 AS age_ms,
+  bp.roles
+FROM panoramic.v_boundary_pairs bp
+JOIN panoramic.boundary_events b ON b.boundary_pair_id = bp.boundary_pair_id
+LEFT JOIN panoramic.runs r ON r.run_id = b.run_id
+WHERE NOT bp.is_closed
+GROUP BY
+  bp.boundary_pair_id,
+  bp.journey_id,
+  bp.first_observed_at,
+  bp.last_observed_at,
+  bp.roles;
 
 -- 4. Gates and Waits Waterfall: order delivery/machine gates and surface grey wait.
 CREATE OR REPLACE VIEW panoramic.v_gates_and_waits AS

@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS panoramic.observations (
   component              TEXT,
   surface                TEXT,
   attempt                INTEGER NOT NULL DEFAULT 1 CHECK (attempt >= 1),
+  causal_seq             INTEGER,
   outcome                TEXT NOT NULL,
   error_code             TEXT,
   exception_type         TEXT,
@@ -91,6 +92,8 @@ CREATE TABLE IF NOT EXISTS panoramic.observations (
   workflow_context       JSONB NOT NULL DEFAULT '{}'::jsonb,
   extensions             JSONB NOT NULL DEFAULT '{}'::jsonb
 );
+
+ALTER TABLE panoramic.observations ADD COLUMN IF NOT EXISTS causal_seq INTEGER;
 
 CREATE INDEX IF NOT EXISTS idx_panoramic_observations_run_time
   ON panoramic.observations (run_id, observed_at, id);

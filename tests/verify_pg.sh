@@ -33,12 +33,14 @@ VALUES
 
 INSERT INTO panoramic.observations (
   observation_id, observed_at, journey_id, run_id, workflow_id, flow_id, cohort,
-  checkpoint_id, outcome, duration_ms, queue_wait_ms
+  checkpoint_id, causal_seq, outcome, duration_ms, queue_wait_ms
 )
 VALUES
-  ('obs-1', '2026-12-22T17:00:00Z', 'journey-1', 'run-op-1', 'media-publication', 'media-enrichment.v1', 'operational', 'ingest', 'ok', 100.0, 5.0),
-  ('obs-2', '2026-12-22T17:00:02Z', 'journey-1', 'run-op-1', 'media-publication', 'media-enrichment.v1', 'operational', 'enrich', 'ok', 250.0, 10.0),
-  ('obs-3', '2026-12-22T17:01:00Z', 'journey-ctrl', 'run-ctrl-1', 'media-publication', 'media-enrichment.v1', 'control', 'enrich', 'ok', 9999.0, 0.0);
+  ('obs-1', '2026-12-22T17:00:00Z', 'journey-1', 'run-op-1', 'media-publication', 'media-enrichment.v1', 'operational', 'ingest', 1, 'ok', 100.0, 5.0),
+  ('obs-2', '2026-12-22T17:00:02Z', 'journey-1', 'run-op-1', 'media-publication', 'media-enrichment.v1', 'operational', 'enrich', 2, 'ok', 250.0, 10.0),
+  ('obs-seq-late-clock-early-seq', '2026-12-22T17:00:05Z', 'journey-1', 'run-op-1', 'media-publication', 'media-enrichment.v1', 'operational', 'seq_3_by_causal', 3, 'ok', 15.0, 0.0),
+  ('obs-seq-early-clock-late-seq', '2026-12-22T17:00:04Z', 'journey-1', 'run-op-1', 'media-publication', 'media-enrichment.v1', 'operational', 'seq_4_by_causal', 4, 'ok', 20.0, 0.0),
+  ('obs-3', '2026-12-22T17:01:00Z', 'journey-ctrl', 'run-ctrl-1', 'media-publication', 'media-enrichment.v1', 'control', 'enrich', 1, 'ok', 9999.0, 0.0);
 
 INSERT INTO panoramic.boundary_events (
   event_id, observed_at, run_id, journey_id, boundary_pair_id, boundary_role, surface, boundary_uri, trigger, actor_kind, outcome, interrupt_kind, exception_type
@@ -47,7 +49,8 @@ VALUES
   ('be-1', '2026-12-22T17:00:00Z', 'run-op-1', 'journey-1', 'pair-1', 'ingress', 'http', 'http://POST/operations/scan', 'manual', 'human', 'ok', NULL, NULL),
   ('be-2', '2026-12-22T17:00:01Z', 'run-op-1', 'journey-1', 'pair-1', 'egress', 'job', 'solid_queue://scan', 'manual', 'worker', 'ok', NULL, NULL),
   ('be-3', '2026-12-22T17:03:00Z', 'run-op-1', 'journey-1', 'pair-int-1', 'ingress', 'job', 'solid_queue://enrich', 'manual', 'worker', 'ok', NULL, NULL),
-  ('be-4', '2026-12-22T17:03:01Z', 'run-op-1', 'journey-1', 'pair-int-1', 'interrupt', 'job', 'solid_queue://enrich', 'manual', 'worker', 'held', 'signal', 'ActiveJob::Interrupted');
+  ('be-4', '2026-12-22T17:03:01Z', 'run-op-1', 'journey-1', 'pair-int-1', 'interrupt', 'job', 'solid_queue://enrich', 'manual', 'worker', 'held', 'signal', 'ActiveJob::Interrupted'),
+  ('be-5', '2026-12-22T17:04:00Z', 'run-op-1', 'journey-1', 'pair-open-1', 'ingress', 'http', 'http://POST/operations/orphan', 'manual', 'human', 'ok', NULL, NULL);
 
 INSERT INTO panoramic.gate_stamps (work_item_id, gate_id, owner_role, stamped_at, source_kind, source_ref, run_id, duration_ms)
 VALUES
@@ -84,6 +87,8 @@ DECLARE
   missing_fk_idx INTEGER;
   waterfall_ms DOUBLE PRECISION;
   wait_ms DOUBLE PRECISION;
+  open_cnt INTEGER;
+  seq4_ms DOUBLE PRECISION;
 BEGIN
   SELECT p50_duration_ms INTO op_p50
   FROM panoramic.v_cohort_calibration
@@ -108,6 +113,18 @@ BEGIN
   FROM panoramic.v_run_waterfall WHERE observation_id = 'obs-2';
   IF waterfall_ms <> 2000.0 THEN
     RAISE EXCEPTION 'Expected elapsed_since_prev_ms=2000.0, got %', waterfall_ms;
+  END IF;
+
+  SELECT elapsed_since_prev_ms INTO seq4_ms
+  FROM panoramic.v_run_waterfall WHERE observation_id = 'obs-seq-early-clock-late-seq';
+  IF seq4_ms <> -1000.0 THEN
+    RAISE EXCEPTION 'Expected causal_seq ordering to precede clock (-1000.0ms), got %', seq4_ms;
+  END IF;
+
+  SELECT COUNT(*) INTO open_cnt
+  FROM panoramic.v_open_pairs;
+  IF open_cnt <> 1 THEN
+    RAISE EXCEPTION 'Expected exactly 1 open pair (pair-open-1), got %', open_cnt;
   END IF;
 
   SELECT inferred_wait_ms INTO wait_ms
