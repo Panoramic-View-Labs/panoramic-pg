@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS panoramic.runs (
   contract_version  INTEGER NOT NULL DEFAULT 1 CHECK (contract_version >= 1),
   cohort            TEXT NOT NULL CHECK (cohort IN ('operational', 'control')),
   intent_id         TEXT,
+  narrative_ref     TEXT,
   actor_kind        TEXT,
   trigger           TEXT,
   fixture_key       TEXT,
@@ -50,6 +51,8 @@ CREATE INDEX IF NOT EXISTS idx_panoramic_runs_parent
   ON panoramic.runs (parent_run_id) WHERE parent_run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_panoramic_runs_baseline
   ON panoramic.runs (baseline_run_id) WHERE baseline_run_id IS NOT NULL;
+
+ALTER TABLE panoramic.runs ADD COLUMN IF NOT EXISTS narrative_ref TEXT;
 
 CREATE TABLE IF NOT EXISTS panoramic.observations (
   id                     BIGSERIAL PRIMARY KEY,
